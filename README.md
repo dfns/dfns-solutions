@@ -110,3 +110,7 @@ Have a use case you'd like to see? Open an issue or submit a PR. Each solution b
 - Code that runs without modifications (given valid credentials)
 - A step-by-step tutorial in the blueprint README
 - A description of the project structure so developers can reuse the code
+
+## Limitations
+
+**Warning:** This code has not undergone a security audit and is not intended for production use. Use it for proof-of-concept and demonstration purposes only.
