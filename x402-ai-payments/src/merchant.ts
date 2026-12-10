@@ -6,6 +6,8 @@ export class MerchantAPI {
     private merchantAddress: string;
     private usdcContract: string;
     private chainId: number;
+    // Payment requirements this merchant issued and that are not paid yet, by nonce
+    private openRequirements = new Map<string, { itemId: string; requirement: PaymentRequirement }>();
 
     constructor() {
         if (!process.env.MERCHANT_ADDRESS) throw new Error('MERCHANT_ADDRESS is required');
@@ -39,6 +41,7 @@ export class MerchantAPI {
                 validAfter: 0,
                 validBefore: Math.floor(Date.now() / 1000) + 3600,
             };
+            this.openRequirements.set(req.nonce.toLowerCase(), { itemId, requirement: req });
             return { status: 402, paymentRequirement: req };
         }
 
@@ -76,6 +79,15 @@ export class MerchantAPI {
 
         console.log(`[Merchant] Signature verified. Signer: ${recovered}`);
 
+        // A valid signature only proves who signed. Check that the signed
+        // authorization pays what this merchant asked for, in a 402 it issued.
+        const paymentError = this.checkAgainstRequirement(itemId, payload);
+        if (paymentError) {
+            return { status: 402, error: paymentError };
+        }
+        // One payment per requirement: the nonce cannot be used again
+        this.openRequirements.delete(payload.message.nonce.toLowerCase());
+
         if (!facilitator) {
             return { status: 200, message: `Verified item ${itemId} (no on-chain settlement)` };
         }
@@ -86,5 +98,23 @@ export class MerchantAPI {
             status: 200,
             message: `Purchased item ${itemId}. Tx: ${txHash}`,
         };
+    }
+
+    private checkAgainstRequirement(itemId: string, payload: PaymentSignature): string | null {
+        const { message } = payload;
+        const open = this.openRequirements.get(String(message.nonce).toLowerCase());
+        if (!open) return 'Unknown or already used payment nonce';
+
+        const req = open.requirement;
+        if (open.itemId !== itemId) return 'Payment was issued for another item';
+        if (String(message.to).toLowerCase() !== req.recipient.toLowerCase()) return 'Payment recipient does not match';
+        if (BigInt(message.value) !== BigInt(req.amount)) return `Payment amount must be ${req.amount}`;
+
+        const now = Math.floor(Date.now() / 1000);
+        if (Number(message.validAfter) > now) return 'Payment authorization is not valid yet';
+        if (Number(message.validBefore) <= now) return 'Payment authorization has expired';
+        if (Number(message.validBefore) > req.validBefore) return 'Payment authorization outlives the requirement';
+
+        return null;
     }
 }

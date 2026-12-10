@@ -221,7 +221,10 @@ process.on('unhandledRejection', (err) => { console.error('Unhandled:', err); })
 
 const server = http.createServer(app)
 const PORT = 3000
-server.listen(PORT, () => {
+// Loopback only: these routes move funds with the issuer and investor wallets
+// and have no authentication. See "Security" in the README before changing HOST.
+const HOST = process.env.HOST || '127.0.0.1'
+server.listen(PORT, HOST, () => {
     console.log(`\n  Bond Issuance UI → http://localhost:${PORT}\n`)
 })
 server.on('error', (err) => { console.error('Server error:', err); })

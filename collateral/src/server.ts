@@ -149,7 +149,10 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 process.on('unhandledRejection', err => { console.error('Unhandled:', err) })
 
 const PORT = Number(env('PORT') || 3000)
-http.createServer(app).listen(PORT, () => {
+// Loopback only: these routes move funds with the vault wallets and have no
+// authentication. See "Security" in the README before changing HOST.
+const HOST = env('HOST') || '127.0.0.1'
+http.createServer(app).listen(PORT, HOST, () => {
     console.log(`\n  Collateral Lending UI → http://localhost:${PORT}\n`)
     startRiskEngine()
 })

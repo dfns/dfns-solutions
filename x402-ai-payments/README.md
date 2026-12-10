@@ -30,6 +30,8 @@ The X402 protocol revives HTTP `402 Payment Required` as the wire format for age
 
 5. Agent     ── GET /item + X-PAYMENT header ────▶  Merchant
                                                      ↳ ethers.verifyTypedData
+                                                     ↳ match the 402 it issued
+                                                       (recipient, amount, nonce)
 
 6. Merchant  ── settle(signed payload) ──────────▶  Dfns (Facilitator)
                                                      ↳ encode receiveWithAuthorization
@@ -45,7 +47,7 @@ The X402 protocol revives HTTP `402 Payment Required` as the wire format for age
 | Role | Wallet | Responsibility |
 |---|---|---|
 | **Payer** (customer) | `DFNS_CUSTOMER_WALLET_ID` | Holds USDC. Signs the EIP-712 authorization via `wallets.generateSignature`. Never broadcasts. |
-| **Payee + Facilitator** (merchant) | `DFNS_MERCHANT_WALLET_ID` | Verifies the signature, broadcasts `receiveWithAuthorization` via `wallets.broadcastTransaction`, pays gas. Address must equal `MERCHANT_ADDRESS` — USDC enforces `msg.sender == payee`. |
+| **Payee + Facilitator** (merchant) | `DFNS_MERCHANT_WALLET_ID` | Verifies the signature and checks that the signed recipient, amount, nonce and validity window match a 402 requirement it issued and has not been paid yet. Broadcasts `receiveWithAuthorization` via `wallets.broadcastTransaction`, pays gas. Address must equal `MERCHANT_ADDRESS` — USDC enforces `msg.sender == payee`. |
 
 ### What the signer enforces
 

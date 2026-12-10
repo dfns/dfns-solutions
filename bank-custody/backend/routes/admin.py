@@ -20,6 +20,7 @@ from flask import Blueprint, jsonify, request, g
 from auth import require_employee
 from database import get_db, dict_from_row, dicts_from_rows
 from dfns_client import get_dfns_client
+from routes.transfers import NATIVE_ASSET
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -122,9 +123,12 @@ def approve_transfer(transfer_id):
 
     Steps:
       1. Verify the transfer exists and is in 'pending' status
-      2. Convert the ETH amount to wei (using Decimal for precision)
-      3. Call Dfns transfer_asset to broadcast the transaction
-      4. Update the transfer status to 'approved' with the Dfns transaction ID
+      2. Enforce maker-checker: the approver is neither the initiator nor the wallet owner
+      3. Re-check that the initiator may still spend from the wallet (delegations
+         can be revoked while the transfer waits in the queue)
+      4. Convert the ETH amount to wei (using Decimal for precision)
+      5. Call Dfns transfer_asset to broadcast the transaction
+      6. Update the transfer status to 'approved' with the Dfns transaction ID
     """
     data = request.get_json() or {}
     comment = data.get("comment", "")
@@ -140,6 +144,35 @@ def approve_transfer(transfer_id):
     if transfer["status"] != "pending":
         db.close()
         return jsonify({"error": f"Transfer is already {transfer['status']}"}), 400
+
+    wallet = dict_from_row(
+        db.execute("SELECT * FROM wallets WHERE dfns_wallet_id = ?", (transfer["wallet_id"],)).fetchone()
+    )
+    if wallet is None:
+        db.close()
+        return jsonify({"error": "Wallet not found"}), 409
+
+    # Maker-checker: a second person must approve. The employee who queued the
+    # transfer, or who owns the wallet it spends from, cannot approve it.
+    if g.user["id"] in (transfer["initiated_by"], wallet["owner_id"]):
+        db.close()
+        return jsonify({"error": "You cannot approve a transfer you initiated or that spends from your own wallet"}), 403
+
+    # Re-check the initiator's rights now, not only when the transfer was queued.
+    # A delegate whose access was revoked in the meantime must not get funds out.
+    if transfer["initiated_by"] != wallet["owner_id"]:
+        delegation = db.execute(
+            "SELECT 1 FROM delegations WHERE wallet_id = ? AND grantee_id = ? AND permission = 'transfer'",
+            (transfer["wallet_id"], transfer["initiated_by"]),
+        ).fetchone()
+        if delegation is None:
+            db.close()
+            return jsonify({"error": "The initiator no longer has transfer permission on this wallet. Reject this transfer."}), 409
+
+    # Only native ETH transfers are implemented (see create_transfer)
+    if transfer["asset"] != NATIVE_ASSET:
+        db.close()
+        return jsonify({"error": f"Unsupported asset {transfer['asset']}. Reject this transfer."}), 409
 
     # Broadcast the transaction via Dfns
     dfns = get_dfns_client()

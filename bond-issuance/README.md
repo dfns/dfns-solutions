@@ -20,7 +20,7 @@ The system uses a **hybrid on-chain / off-chain** model:
 ### Bond lifecycle
 
 1. **Primary issuance** -- Investors subscribe by depositing EURC. Issuer closes issuance, locking the interest accrual clock.
-2. **Coupon payments** -- Issuer funds each coupon period. Holders claim their pro-rata share: `(userBalance / totalSupply) * couponAmount`.
+2. **Coupon payments** -- Issuer funds each coupon period. Holders claim their pro-rata share: `(userBalance / totalSupply) * couponAmount`, using the balances at the coupon date (the record date). Bonds moved to another address after that date do not earn the same coupon again.
 3. **Default protection** -- If a coupon is not funded within a 5-day grace period, anyone can trigger default.
 4. **Redemption** -- At maturity, issuer deposits principal. Holders redeem: bonds are burned, original investment returned in EURC.
 
@@ -148,6 +148,8 @@ npm run ui
 ```
 
 Open [http://localhost:3000](http://localhost:3000). The UI shows two dashboards side by side — Issuer (blue) and Investor (green) — with numbered steps to follow in order. Each action calls the Dfns API to sign and broadcast transactions on Sepolia.
+
+> **Security:** the server has no authentication. Anyone who can reach it can move funds with the issuer and investor wallets. It listens on `127.0.0.1` only. Do not set `HOST` to expose it on a network, put it behind a tunnel or point it at mainnet wallets without adding authentication first.
 
 After the "Deploy StableCoin" and "Deploy Bond" steps, a tx link appears and the step waits for you to paste the deployed contract address into the input box before it marks itself done and unlocks the next step (again, because Dfns has no API to return this automatically).
 

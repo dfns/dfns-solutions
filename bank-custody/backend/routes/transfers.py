@@ -14,7 +14,7 @@ The Dfns `transfer_asset` method requires the amount in wei (1 ETH = 10^18 wei).
 We use Python's Decimal for precise conversion to avoid floating-point errors.
 """
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, jsonify, request, g
 
@@ -24,6 +24,11 @@ from database import get_db, dict_from_row, dicts_from_rows
 from dfns_client import get_dfns_client
 
 transfers_bp = Blueprint("transfers", __name__)
+
+# This blueprint only implements native ETH transfers. Token transfers (e.g.
+# USDC) need a token contract, decimals and kind "Erc20", so any other asset is
+# rejected rather than silently sent as ETH.
+NATIVE_ASSET = "ETH"
 
 
 @transfers_bp.route("/api/transfers", methods=["GET"])
@@ -76,10 +81,21 @@ def create_transfer():
     wallet_id = data.get("wallet_id")
     to_address = data.get("to_address")
     amount = data.get("amount")
-    asset = data.get("asset", "ETH")
+    asset = data.get("asset", NATIVE_ASSET)
 
     if not all([wallet_id, to_address, amount]):
         return jsonify({"error": "wallet_id, to_address, and amount are required"}), 400
+
+    if asset != NATIVE_ASSET:
+        return jsonify({"error": f"Only {NATIVE_ASSET} transfers are supported"}), 400
+
+    # Parse the amount: a positive, finite number of ETH
+    try:
+        amount_decimal = Decimal(str(amount))
+    except InvalidOperation:
+        return jsonify({"error": "Invalid amount"}), 400
+    if not amount_decimal.is_finite() or amount_decimal <= 0:
+        return jsonify({"error": "Amount must be a positive number"}), 400
 
     db = get_db()
     user_id = g.user["id"]
@@ -105,13 +121,6 @@ def create_transfer():
             db.close()
             return jsonify({"error": "No transfer permission for this wallet"}), 403
 
-    # Parse the amount
-    try:
-        amount_float = float(amount)
-    except ValueError:
-        db.close()
-        return jsonify({"error": "Invalid amount"}), 400
-
     # Determine the approval threshold:
     # - Delegated users may have a per-person transfer_limit (e.g. 0.01 ETH for a kid)
     # - Otherwise, use the global APPROVAL_THRESHOLD from config
@@ -119,7 +128,7 @@ def create_transfer():
     if delegation and delegation.get("transfer_limit") is not None:
         threshold = delegation["transfer_limit"]
 
-    needs_approval = amount_float >= threshold
+    needs_approval = amount_decimal >= Decimal(str(threshold))
 
     if needs_approval:
         # Queue for bank employee approval — don't broadcast yet
@@ -142,7 +151,7 @@ def create_transfer():
         dfns = get_dfns_client()
         try:
             # Convert ETH to wei (1 ETH = 10^18 wei). Use Decimal for precision.
-            amount_wei = str(int(Decimal(amount) * 10**18))
+            amount_wei = str(int(amount_decimal * 10**18))
             tx = dfns.wallets.transfer_asset(
                 wallet_id=wallet_id,
                 body={

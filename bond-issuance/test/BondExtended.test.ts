@@ -253,6 +253,57 @@ describe("Bond Extended", function () {
         }
     });
 
+    it("Should not pay a coupon twice when bonds move to another address after the coupon date", async function () {
+        const fix = await deployBondFixture();
+        const bondAbi = (await hre.artifacts.readArtifact("Bond")).abi;
+        const bondInvest1 = await getContract(fix.bondAddress, bondAbi, fix.investor1);
+        const bondInvest2 = await getContract(fix.bondAddress, bondAbi, fix.investor2);
+        const bondInvest3 = await getContract(fix.bondAddress, bondAbi, fix.investor3);
+
+        // Two holders with 50% each
+        await bondInvest1.write.subscribe([parseUnits("1000", 6)]);
+        await bondInvest2.write.subscribe([parseUnits("1000", 6)]);
+        await fix.bond.write.closePrimaryIssuance();
+        await bondInvest1.write.claimBond();
+        await bondInvest2.write.claimBond();
+
+        // Fund coupons 1 and 2, so the contract holds more than one coupon
+        for (let i = 0; i < 2; i++) {
+            const amount = await fix.bond.read.getCouponAmount();
+            await fix.stableCoin.write.mint([fix.accounts[0], amount]);
+            await fix.stableCoin.write.approve([fix.bondAddress, amount]);
+            await fix.bond.write.depositCoupon([]);
+        }
+        const couponAmount = await fix.bond.read.getCouponAmount();
+
+        const couponDate = await fix.bond.read.getCouponDate([1n]);
+        const now = await getLatestTime();
+        if (now <= couponDate) await increaseTime(couponDate - now + 10n);
+
+        // Investor1 claims, then moves all bonds to investor3
+        const pre1 = await fix.stableCoin.read.balanceOf([fix.accounts[1]]);
+        await bondInvest1.write.claimCoupon([1n]);
+        const post1 = await fix.stableCoin.read.balanceOf([fix.accounts[1]]);
+        expect(post1 - pre1).to.equal(couponAmount / 2n);
+
+        const bonds1 = await fix.bond.read.balanceOf([fix.accounts[1]]);
+        await bondInvest1.write.transfer([fix.accounts[3], bonds1]);
+
+        // Investor3 held nothing at the coupon date: no second payout
+        try {
+            await bondInvest3.write.claimCoupon([1n]);
+            expect.fail("Coupon claimed twice for the same bonds");
+        } catch (e: any) {
+            expect(e.message).to.include("No bonds held");
+        }
+
+        // Investor2 still gets exactly half
+        const pre2 = await fix.stableCoin.read.balanceOf([fix.accounts[2]]);
+        await bondInvest2.write.claimCoupon([1n]);
+        const post2 = await fix.stableCoin.read.balanceOf([fix.accounts[2]]);
+        expect(post2 - pre2).to.equal(couponAmount / 2n);
+    });
+
     // --- Math & Accrued Interest Tests ---
 
     it("Should calculate accrued interest correctly", async function () {

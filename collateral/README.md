@@ -153,6 +153,8 @@ npm start
 
 Open [http://localhost:3000](http://localhost:3000). You can open a view directly with `#borrower` or `#lender`.
 
+> **Security:** the server has no authentication. Anyone who can reach it can move funds with the borrower and lender vault wallets. It listens on `127.0.0.1` only. Do not set `HOST` to expose it on a network, put it behind a tunnel or point it at mainnet wallets without adding authentication first.
+
 ### 7. Walkthrough
 
 1. **Borrower:** send Sepolia ETH to the vault address shown on the borrower view. Once the deposit confirms, it appears under *Waiting in quarantine*. Click **Accept** to make it Available.

@@ -196,6 +196,8 @@ Log in as the **bank employee**:
 3. **Approve** or **Reject** the transfer
 4. Approved transfers execute on-chain via Dfns
 
+An employee cannot approve a transfer they initiated, or one that spends from their own wallet: another employee has to. When Alice revokes Charlie's access, his pending transfers on her wallet are rejected, and approval also re-checks that the initiator can still spend from the wallet.
+
 ## API Endpoints
 
 ### Customer (require Auth0 JWT)
@@ -206,10 +208,10 @@ Log in as the **bank employee**:
 | `POST` | `/api/wallets` | Create a new crypto wallet |
 | `GET` | `/api/wallets/:id` | Wallet detail + balance |
 | `GET` | `/api/transfers` | My transfer history |
-| `POST` | `/api/transfers` | Initiate a transfer |
+| `POST` | `/api/transfers` | Initiate a transfer (native ETH only) |
 | `GET` | `/api/delegations` | List my delegations |
 | `POST` | `/api/delegations` | Grant family access (with optional transfer_limit) |
-| `DELETE` | `/api/delegations/:id` | Revoke access |
+| `DELETE` | `/api/delegations/:id` | Revoke access and reject the grantee's pending transfers |
 
 ### Employee (require Auth0 JWT + employee role)
 
@@ -226,4 +228,5 @@ Log in as the **bank employee**:
 - **Dfns is source of truth** for wallet balances, addresses, and transaction status. SQLite only stores what Dfns doesn't know: user–wallet ownership, friendly names, delegations, and the approval queue.
 - **Service account pattern** — the backend holds a Dfns service account key. Customers never interact with Dfns directly. This is the "bank-as-custodian" model.
 - **Mobile-ready API** — pure REST, JWT Bearer auth, JSON responses. No server-side sessions or cookies required.
-- **Policy-based approvals** — transfers above a configurable threshold are queued for human review before execution. Delegated users (like kids) can have a per-person limit that's lower than the global threshold.
+- **Policy-based approvals** — transfers above a configurable threshold are queued for human review before execution. Delegated users (like kids) can have a per-person limit that's lower than the global threshold. Approval is maker-checker: the approver must be a different person from the initiator and the wallet owner.
+- **Native ETH only.** Transfers send the network's native asset. Any other `asset` value is rejected; token transfers would need the token contract, its decimals and a Dfns `Erc20` transfer kind.

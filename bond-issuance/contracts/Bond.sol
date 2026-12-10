@@ -4,9 +4,13 @@ pragma solidity ^0.8.28;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Checkpoints} from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {BondMath} from "./BondMath.sol";
 
 contract Bond is ERC20, Ownable {
+    using Checkpoints for Checkpoints.Trace208;
+
     // State Variables
     IERC20 public currency; // The Euro Stablecoin
     uint256 public notional; // Face value (e.g. 100 * 10^6)
@@ -25,6 +29,12 @@ contract Bond is ERC20, Ownable {
     mapping(uint256 => uint256) public couponAmounts; // Amount deposited for each coupon
     mapping(address => uint256) public subscriptionReceipts;
     mapping(uint256 => mapping(address => bool)) public couponClaimed; // couponIndex => user => claimed
+
+    // Balance history, keyed by block timestamp. Coupons are paid on the
+    // balances held at the coupon date (the record date), so moving bonds to
+    // another address after that date does not earn the coupon a second time.
+    mapping(address => Checkpoints.Trace208) private _balanceCheckpoints;
+    Checkpoints.Trace208 private _totalSupplyCheckpoints;
 
     // Coupon Calculations
     uint256 public couponAmountPerPeriod; // Calculated amount per coupon period
@@ -139,7 +149,31 @@ contract Bond is ERC20, Ownable {
         emit BondClaimed(msg.sender, bondAmount);
     }
 
+    // Record every balance change so coupons can read past balances
+    function _update(address from, address to, uint256 value) internal virtual override {
+        super._update(from, to, value);
+
+        uint48 timestamp = SafeCast.toUint48(block.timestamp);
+        if (from != address(0)) {
+            _balanceCheckpoints[from].push(timestamp, SafeCast.toUint208(balanceOf(from)));
+        }
+        if (to != address(0)) {
+            _balanceCheckpoints[to].push(timestamp, SafeCast.toUint208(balanceOf(to)));
+        }
+        if (from == address(0) || to == address(0)) {
+            _totalSupplyCheckpoints.push(timestamp, SafeCast.toUint208(totalSupply()));
+        }
+    }
+
     // --- View Functions ---
+
+    function balanceOfAt(address account, uint256 timestamp) public view returns (uint256) {
+        return _balanceCheckpoints[account].upperLookupRecent(SafeCast.toUint48(timestamp));
+    }
+
+    function totalSupplyAt(uint256 timestamp) public view returns (uint256) {
+        return _totalSupplyCheckpoints.upperLookupRecent(SafeCast.toUint48(timestamp));
+    }
 
     function accruedInterest(address user) external view returns (uint256) {
         uint256 balance = balanceOf(user);
@@ -215,10 +249,12 @@ contract Bond is ERC20, Ownable {
 
         require(!couponClaimed[couponIndex][msg.sender], "Already claimed");
 
-        uint256 balance = balanceOf(msg.sender);
+        // Use balances at the coupon date: they can no longer change, because
+        // the coupon is only claimable once that date has passed
+        uint256 balance = balanceOfAt(msg.sender, couponDate);
         require(balance > 0, "No bonds held");
 
-        uint256 total = totalSupply();
+        uint256 total = totalSupplyAt(couponDate);
         uint256 totalCouponAmount = couponAmounts[couponIndex];
 
         // Calculate Share
