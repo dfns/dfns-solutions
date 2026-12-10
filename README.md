@@ -1,6 +1,6 @@
 # Dfns Solution Blueprints
 
-Production-ready code examples and step-by-step tutorials that show you how to build real-world applications with [Dfns](https://www.dfns.co).
+Code examples and step-by-step tutorials that show you how to build real-world applications with [Dfns](https://www.dfns.co).
 
 Dfns provides institutional-grade key management and wallet infrastructure. Solution blueprints help you go from **evaluating Dfns** to **running your first app** as fast as possible:
 
