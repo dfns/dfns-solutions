@@ -34,15 +34,20 @@ interface ApprovalCardProps {
 export default function ApprovalCard({ transfer, onApprove, onReject }: ApprovalCardProps) {
   const [comment, setComment] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const handleAction = async (action: "approve" | "reject") => {
     setLoading(true);
+    setError("");
     try {
       if (action === "approve") {
         await onApprove(transfer.id, comment);
       } else {
         await onReject(transfer.id, comment);
       }
+    } catch (err) {
+      // e.g. the approver initiated the transfer, or the initiator lost access
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -94,6 +99,10 @@ export default function ApprovalCard({ transfer, onApprove, onReject }: Approval
           Reject
         </button>
       </div>
+
+      {error && (
+        <div style={{ marginTop: 12, fontSize: 13, color: "#dc2626" }}>{error}</div>
+      )}
     </div>
   );
 }

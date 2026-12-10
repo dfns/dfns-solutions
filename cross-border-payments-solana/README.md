@@ -166,6 +166,8 @@ npm run ui
 
 Open [http://localhost:3000](http://localhost:3000). The UI shows the three-step flow with live payment status, token balances, and Solana Explorer links for every transaction.
 
+> **Security:** the server has no authentication. Anyone who can reach it can move funds with the bank wallet. It listens on `127.0.0.1` only. Do not set `HOST` to expose it on a network, put it behind a tunnel or point it at mainnet wallets without adding authentication first.
+
 ## CLI reference
 
 | Script | Usage |

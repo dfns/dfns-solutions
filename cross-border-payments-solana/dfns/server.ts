@@ -137,7 +137,10 @@ app.get('/', (_req, res) => {
 })
 
 const PORT = Number(process.env.PORT || 3000)
-const server = app.listen(PORT, () => {
+// Loopback only: these routes move funds with the bank wallet and have no
+// authentication. See "Security" in the README before changing HOST.
+const HOST = process.env.HOST || '127.0.0.1'
+const server = app.listen(PORT, HOST, () => {
   console.log(`\n  Cross-Border Payments UI -> http://localhost:${PORT}\n`)
 })
 server.on('error', (err: any) => {

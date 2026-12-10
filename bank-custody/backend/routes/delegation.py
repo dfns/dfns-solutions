@@ -173,7 +173,8 @@ def revoke_delegation(delegation_id):
     """
     Revoke a delegation. Only the grantor (wallet owner) can revoke.
 
-    After revocation, the grantee immediately loses access to the wallet.
+    After revocation, the grantee immediately loses access to the wallet, and
+    any transfer they queued on it that still waits for approval is rejected.
     """
     db = get_db()
     user_id = g.user["id"]
@@ -190,6 +191,14 @@ def revoke_delegation(delegation_id):
         return jsonify({"error": "Only the grantor can revoke a delegation"}), 403
 
     db.execute("DELETE FROM delegations WHERE id = ?", (delegation_id,))
+    db.execute(
+        """
+        UPDATE transfer_requests
+        SET status = 'rejected', reviewed_by = ?, review_comment = 'Delegation revoked'
+        WHERE wallet_id = ? AND initiated_by = ? AND status = 'pending'
+        """,
+        (user_id, delegation["wallet_id"], delegation["grantee_id"]),
+    )
     db.commit()
     db.close()
     return jsonify({"message": "Delegation revoked"}), 200
